@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>시세 예측 입력</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { --bg:#111; --card:#1b1b1b; --text:#fff; --muted:#aaa; --accent:#4caf50; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, Pretendard, sans-serif; }
+    .wrap { padding: 18px; }
+    .card { background:var(--card); border-radius:16px; padding:16px; box-shadow: 0 6px 14px rgba(0,0,0,.35); }
+    h1 { font-size:18px; margin:0 0 8px; }
+    .sub { color:var(--muted); font-size:13px; margin-bottom:12px; }
+    .row { display:flex; gap:10px; margin:12px 0; }
+    .pill { background:#222; padding:8px 10px; border-radius:10px; font-size:13px; }
+    .display { font-size:28px; font-weight:700; letter-spacing:1px; padding:10px 12px; border-radius:12px; background:#0f0f0f; text-align:right; }
+    .keypad { display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-top:12px; }
+    .btn { background:#222; border:none; border-radius:12px; padding:14px; font-size:18px; color:var(--text); }
+    .btn:active { filter:brightness(1.1); }
+    .btn.accent { background:var(--accent); font-weight:700; }
+    .btn.warn { background:#444; }
+    .footer { margin-top:14px; font-size:12px; color:var(--muted); text-align:center; }
+    .bar { height:8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>시세 예측 입력</h1>
+      <div id="meta" class="sub">정보 불러오는 중…</div>
+      <div id="display" class="display">—</div>
+
+      <div class="row">
+        <div id="coinPill" class="pill">—</div>
+        <div id="deadlinePill" class="pill">마감 —</div>
+      </div>
+
+      <div class="keypad">
+        <button class="btn" data-d="7">7</button>
+        <button class="btn" data-d="8">8</button>
+        <button class="btn" data-d="9">9</button>
+        <button class="btn" data-d="4">4</button>
+        <button class="btn" data-d="5">5</button>
+        <button class="btn" data-d="6">6</button>
+        <button class="btn" data-d="1">1</button>
+        <button class="btn" data-d="2">2</button>
+        <button class="btn" data-d="3">3</button>
+        <button id="fill" class="btn warn">현재가</button>
+        <button class="btn" data-d="0">0</button>
+        <button id="back" class="btn warn">⌫</button>
+        <button id="clear" class="btn warn">초기화</button>
+        <button id="submit" class="btn accent" style="grid-column: span 2;">제출</button>
+      </div>
+
+      <div class="footer">※ 제출 후 DM으로 확인 메시지가 옵니다. 최초 이용자는 봇에서 <b>Start</b>를 한 번 눌러주세요.</div>
+    </div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    tg && tg.expand(); // 최대로 확장
+    const urlParams = new URLSearchParams(location.search);
+    const rid = urlParams.get('rid') || '';
+    let value = '';
+
+    // 메타 표시용(선택): 서버 없이 간단히 URL만 사용
+    const meta = document.getElementById('meta');
+    const coinPill = document.getElementById('coinPill');
+    const deadlinePill = document.getElementById('deadlinePill');
+    meta.textContent = rid ? `회차: ${rid}` : '회차 정보를 확인하세요';
+    coinPill.textContent = '코인: 자동';
+    deadlinePill.textContent = '마감: 자동';
+
+    const display = document.getElementById('display');
+    const render = () => display.textContent = value ? (Number(value).toLocaleString() + '원') : '—';
+
+    // 숫자 입력
+    document.querySelectorAll('.btn[data-d]').forEach(b => {
+      b.addEventListener('click', () => {
+        if (value.length < 9) { value += b.dataset.d; render(); }
+      });
+    });
+    document.getElementById('back').addEventListener('click', () => { value = value.slice(0, -1); render(); });
+    document.getElementById('clear').addEventListener('click', () => { value = ''; render(); });
+
+    // 현재가 자동 입력 (USDT 기준 또는 필요시 서버 API로 확장)
+    document.getElementById('fill').addEventListener('click', async () => {
+      try {
+        const r = await fetch('https://api.bithumb.com/public/ticker/USDT_KRW', { method: 'GET' });
+        const j = await r.json();
+        if (j && j.status === '0000') {
+          value = String(Math.trunc(parseFloat(j.data.closing_price)));
+          render();
+        } else {
+          tg?.showPopup?.({ title: '오류', message: '현재가를 불러오지 못했습니다.', buttons: [{ type:'close' }] });
+        }
+      } catch {
+        tg?.showPopup?.({ title: '오류', message: '네트워크 오류입니다.', buttons: [{ type:'close' }] });
+      }
+    });
+
+    // 제출 → sendData(JSON) → 봇에서 web_app_data로 수신
+    document.getElementById('submit').addEventListener('click', () => {
+      if (!rid) {
+        tg?.showPopup?.({ title: '오류', message: '회차 정보가 없습니다.', buttons: [{ type:'close' }] });
+        return;
+      }
+      const n = Number(value);
+      if (!Number.isFinite(n) || n <= 0) {
+        tg?.showPopup?.({ title: '확인', message: '유효한 숫자를 입력하세요.', buttons: [{ type:'close' }] });
+        return;
+      }
+      const data = { rid, prediction: n };
+      try {
+        tg?.sendData(JSON.stringify(data));
+        tg?.showToast?.('제출되었습니다!');
+        setTimeout(() => tg?.close(), 400);
+      } catch {
+        tg?.showPopup?.({ title:'제출 실패', message:'봇과 대화가 시작되지 않았을 수 있습니다. 봇에서 Start를 한 번 눌러주세요.', buttons:[{type:'close'}] });
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
